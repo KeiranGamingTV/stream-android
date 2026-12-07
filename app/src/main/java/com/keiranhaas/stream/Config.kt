@@ -2,8 +2,8 @@ package com.keiranhaas.stream
 
 object Config {
     val SOURCE_PAGES = listOf(
-        "https://REPLACE-WITH-FIRST-SOURCE-SITE.com",
-        "https://REPLACE-WITH-SECOND-SOURCE-SITE.com"
+        "https://gostreameast.link",
+        "https://gostreameast.is"
     )
 
     const val LINK_KEYWORD = "REPLACE_WITH_KEYWORD"
