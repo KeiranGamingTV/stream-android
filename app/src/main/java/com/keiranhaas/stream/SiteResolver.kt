@@ -96,8 +96,15 @@ class SiteResolver(context: Context) {
     private val hrefRegex =
         Regex("""<a\s[^>]*?href\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
 
+    private fun hostRoot(url: String): String? = try {
+        URI(url).host?.let { Hosts.root(it) }
+    } catch (e: Exception) {
+        null
+    }
+
     private fun extractLinks(base: String, html: String): List<String> {
         val keyword = Config.LINK_KEYWORD.lowercase()
+        val sourceRoots = Config.SOURCE_PAGES.mapNotNull { hostRoot(it) }.toSet()
         return hrefRegex.findAll(html).mapNotNull { match ->
             val raw = match.groupValues[1].replace("&amp;", "&").trim()
             val absolute = try {
@@ -106,7 +113,10 @@ class SiteResolver(context: Context) {
                 null
             }
             absolute?.takeIf {
-                it.startsWith("https://", ignoreCase = true) && it.lowercase().contains(keyword)
+                val root = hostRoot(it)
+                it.startsWith("https://", ignoreCase = true) &&
+                    it.lowercase().contains(keyword) &&
+                    root != null && root !in sourceRoots
             }
         }.toList()
     }
