@@ -4,9 +4,13 @@ import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.net.CookieHandler
+import java.net.CookieManager
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
@@ -18,14 +22,23 @@ class SiteResolver(context: Context) {
 
     val report: MutableList<String> = Collections.synchronizedList(mutableListOf<String>())
 
-    private class Page(val finalUrl: String, val body: String)
+    private class Page(val code: Int, val finalUrl: String, val body: String)
+    private class Checked(val finalUrl: String, val verified: Boolean)
+
+    init {
+        if (CookieHandler.getDefault() == null) CookieHandler.setDefault(CookieManager())
+    }
 
     suspend fun resolve(onStatus: (String) -> Unit): String? = withContext(Dispatchers.IO) {
         report.clear()
         onStatus("Reading site lists…")
         val links = LinkedHashMap<String, String>()
         for (source in Config.SOURCE_PAGES) {
-            val page = get(source) ?: continue
+            val page = get(source)
+            if (page == null || page.code !in 200..299) {
+                if (page != null) report.add("${short(source)}: HTTP ${page.code}")
+                continue
+            }
             val found = extractLinks(page.finalUrl, page.body)
             report.add("${short(source)}: ${found.size} links")
             for (link in found) {
@@ -44,48 +57,70 @@ class SiteResolver(context: Context) {
         }
 
         onStatus("Trying last working site…")
-        prefs.getString("last", null)?.let { check(it) }
+        prefs.getString("last", null)?.let { check(it)?.finalUrl }
     }
 
     private suspend fun firstOperational(candidates: List<String>): String? = coroutineScope {
-        val jobs = candidates.map { async(Dispatchers.IO) { check(it) } }
-        for (job in jobs) {
-            val result = job.await()
-            if (result != null) {
-                jobs.forEach { it.cancel() }
-                return@coroutineScope result
-            }
+        val gate = Semaphore(3)
+        val jobs = candidates.map { url ->
+            async(Dispatchers.IO) { gate.withPermit { check(url) } }
         }
-        null
+        var guarded: String? = null
+        for (job in jobs) {
+            val result = job.await() ?: continue
+            if (result.verified) {
+                jobs.forEach { it.cancel() }
+                return@coroutineScope result.finalUrl
+            }
+            if (guarded == null) guarded = result.finalUrl
+        }
+        guarded
     }
 
     private fun short(url: String): String =
         url.removePrefix("https://").removePrefix("www.").trimEnd('/').take(32)
 
-    private fun check(url: String): String? {
+    private fun check(url: String): Checked? {
         val page = get(url) ?: return null
         if (!page.finalUrl.startsWith("https://", ignoreCase = true)) {
             report.add("${short(url)}: redirected to non-https")
             return null
         }
-        val lower = page.body.lowercase()
-        if (page.body.length < Config.MIN_PAGE_CHARS) {
-            report.add("${short(url)}: too short (${page.body.length})")
-            return null
+        if (page.code in 200..299) {
+            val lower = page.body.lowercase()
+            if (page.body.length < Config.MIN_PAGE_CHARS) {
+                report.add("${short(url)}: too short (${page.body.length})")
+                return null
+            }
+            if (!lower.contains("<body")) {
+                report.add("${short(url)}: no body tag")
+                return null
+            }
+            val marker = Config.ERROR_MARKERS.firstOrNull { lower.contains(it) }
+            if (marker != null) {
+                report.add("${short(url)}: marker \"$marker\"")
+                return null
+            }
+            return Checked(page.finalUrl, true)
         }
-        if (!lower.contains("<body")) {
-            report.add("${short(url)}: no body tag")
-            return null
+        if (page.code == 403 || page.code == 429) {
+            report.add("${short(url)}: HTTP ${page.code} (guarded)")
+            return Checked(page.finalUrl, false)
         }
-        val marker = Config.ERROR_MARKERS.firstOrNull { lower.contains(it) }
-        if (marker != null) {
-            report.add("${short(url)}: marker \"$marker\"")
-            return null
-        }
-        return page.finalUrl
+        report.add("${short(url)}: HTTP ${page.code}")
+        return null
     }
 
     private fun get(url: String): Page? {
+        val first = fetchOnce(url)
+        if (first?.code == 429) {
+            Thread.sleep(1500)
+            return fetchOnce(url) ?: first
+        }
+        return first
+    }
+
+    private fun fetchOnce(url: String): Page? {
         var connection: HttpURLConnection? = null
         return try {
             connection = URL(url).openConnection() as HttpURLConnection
@@ -94,16 +129,17 @@ class SiteResolver(context: Context) {
             connection.instanceFollowRedirects = true
             connection.setRequestProperty("User-Agent", Config.USER_AGENT)
             connection.setRequestProperty("Accept", "text/html,application/xhtml+xml")
+            connection.setRequestProperty("Accept-Language", "en-US,en;q=0.9")
             val code = connection.responseCode
-            if (code !in 200..299) {
-                report.add("${short(url)}: HTTP $code")
-                return null
-            }
             val finalUrl = connection.url.toString()
-            val body = connection.inputStream.use { it.readLimited(Config.MAX_PAGE_BYTES) }
-            Page(finalUrl, body)
+            val body = if (code in 200..299) {
+                connection.inputStream.use { it.readLimited(Config.MAX_PAGE_BYTES) }
+            } else {
+                ""
+            }
+            Page(code, finalUrl, body)
         } catch (e: Exception) {
-            report.add("${short(url)}: ${e.javaClass.simpleName}")
+            report.add("${short(url)}: ${e.javaClass.simpleName} ${e.message.orEmpty().take(40)}")
             null
         } finally {
             connection?.disconnect()
