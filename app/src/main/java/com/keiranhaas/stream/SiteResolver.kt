@@ -10,19 +10,25 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+import java.util.Collections
 
 class SiteResolver(context: Context) {
 
     private val prefs = context.getSharedPreferences("stream", Context.MODE_PRIVATE)
 
+    val report: MutableList<String> = Collections.synchronizedList(mutableListOf<String>())
+
     private class Page(val finalUrl: String, val body: String)
 
     suspend fun resolve(onStatus: (String) -> Unit): String? = withContext(Dispatchers.IO) {
+        report.clear()
         onStatus("Reading site lists…")
         val links = LinkedHashMap<String, String>()
         for (source in Config.SOURCE_PAGES) {
             val page = get(source) ?: continue
-            for (link in extractLinks(page.finalUrl, page.body)) {
+            val found = extractLinks(page.finalUrl, page.body)
+            report.add("${short(source)}: ${found.size} links")
+            for (link in found) {
                 links.putIfAbsent(normalize(link), link)
             }
         }
@@ -53,12 +59,29 @@ class SiteResolver(context: Context) {
         null
     }
 
+    private fun short(url: String): String =
+        url.removePrefix("https://").removePrefix("www.").trimEnd('/').take(32)
+
     private fun check(url: String): String? {
         val page = get(url) ?: return null
-        if (!page.finalUrl.startsWith("https://", ignoreCase = true)) return null
+        if (!page.finalUrl.startsWith("https://", ignoreCase = true)) {
+            report.add("${short(url)}: redirected to non-https")
+            return null
+        }
         val lower = page.body.lowercase()
-        if (page.body.length < Config.MIN_PAGE_CHARS || !lower.contains("<body")) return null
-        if (Config.ERROR_MARKERS.any { lower.contains(it) }) return null
+        if (page.body.length < Config.MIN_PAGE_CHARS) {
+            report.add("${short(url)}: too short (${page.body.length})")
+            return null
+        }
+        if (!lower.contains("<body")) {
+            report.add("${short(url)}: no body tag")
+            return null
+        }
+        val marker = Config.ERROR_MARKERS.firstOrNull { lower.contains(it) }
+        if (marker != null) {
+            report.add("${short(url)}: marker \"$marker\"")
+            return null
+        }
         return page.finalUrl
     }
 
@@ -71,11 +94,16 @@ class SiteResolver(context: Context) {
             connection.instanceFollowRedirects = true
             connection.setRequestProperty("User-Agent", Config.USER_AGENT)
             connection.setRequestProperty("Accept", "text/html,application/xhtml+xml")
-            if (connection.responseCode !in 200..299) return null
+            val code = connection.responseCode
+            if (code !in 200..299) {
+                report.add("${short(url)}: HTTP $code")
+                return null
+            }
             val finalUrl = connection.url.toString()
             val body = connection.inputStream.use { it.readLimited(Config.MAX_PAGE_BYTES) }
             Page(finalUrl, body)
         } catch (e: Exception) {
+            report.add("${short(url)}: ${e.javaClass.simpleName}")
             null
         } finally {
             connection?.disconnect()
