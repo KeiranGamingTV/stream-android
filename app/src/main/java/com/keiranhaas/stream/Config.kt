@@ -8,7 +8,7 @@ object Config {
 
     const val LINK_KEYWORD = "streameast"
 
-    val ALLOWED_HOSTS = setOf<String>()
+    val ALLOWED_HOSTS = setOf("streamea.st")
 
     const val CONNECT_TIMEOUT_MS = 6000
     const val READ_TIMEOUT_MS = 8000
