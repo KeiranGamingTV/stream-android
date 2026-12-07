@@ -6,7 +6,7 @@ object Config {
         "https://gostreameast.is"
     )
 
-    const val LINK_KEYWORD = "REPLACE_WITH_KEYWORD"
+    const val LINK_KEYWORD = "streameast"
 
     val ALLOWED_HOSTS = setOf<String>()
 
