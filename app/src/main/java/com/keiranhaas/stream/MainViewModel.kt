@@ -38,7 +38,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _state.value = if (url != null) {
                 UiState.Ready(url)
             } else {
-                UiState.Failed("No working site was found. Check your connection and try again.")
+                UiState.Failed(
+                    "No working site was found.\n" +
+                        resolver.report.toList().takeLast(14).joinToString("\n")
+                )
             }
             adBlocker.refreshIfStale()
         }
