@@ -44,6 +44,25 @@ class AdBlocker(context: Context) {
         learned.add(host.lowercase())
     }
 
+    private val recent = java.util.concurrent.ConcurrentLinkedDeque<String>()
+
+    private val adPattern = Regex(
+        "(popunder|pop-under|popads|clickunder|/adserver|/ads?[/._?-]|[/._-]ads?\\.js|adsbygoogle|/banners?/|prebid|vast\\.xml|/vpaid)",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun shouldBlockRequest(url: String, host: String, thirdParty: Boolean): Boolean {
+        if (shouldBlock(host)) return true
+        return thirdParty && adPattern.containsMatchIn(url)
+    }
+
+    fun record(host: String, blocked: Boolean) {
+        recent.addFirst((if (blocked) "X " else "  ") + host)
+        while (recent.size > 40) recent.removeLast()
+    }
+
+    fun recentSummary(): String = recent.toList().distinct().take(12).joinToString("\n")
+
     private fun download(url: String, onLine: (String) -> Unit) {
         val connection = URL(url).openConnection() as HttpURLConnection
         try {
