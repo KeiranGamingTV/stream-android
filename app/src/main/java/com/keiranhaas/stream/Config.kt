@@ -32,7 +32,9 @@ object Config {
 
     val FILTER_LIST_URLS = listOf(
         "https://easylist.to/easylist/easylist.txt",
-        "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=nohtml&showintro=0&mimetype=plaintext"
+        "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=nohtml&showintro=0&mimetype=plaintext",
+        "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/popupads-onlydomains.txt",
+        "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/nsfw-onlydomains.txt"
     )
     const val FILTER_REFRESH_HOURS = 24L
 
