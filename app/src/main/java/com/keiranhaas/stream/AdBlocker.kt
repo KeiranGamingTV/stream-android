@@ -10,7 +10,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 class AdBlocker(context: Context) {
 
-    private val file = File(context.filesDir, "blocklist.txt")
+    private val file = File(context.filesDir, "blocklist2.txt")
 
     @Volatile
     private var domains: Set<String> = BUNDLED
