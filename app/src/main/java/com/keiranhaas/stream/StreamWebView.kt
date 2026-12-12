@@ -40,6 +40,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 
 private class WebHolder {
     var webView: WebView? = null
@@ -96,6 +98,13 @@ fun StreamWebView(
     var loaded by remember { mutableStateOf("") }
     var blocked by remember { mutableStateOf("") }
     var httpError by remember { mutableStateOf("") }
+    var seen by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        while (true) {
+            seen = adBlocker.recentSummary()
+            delay(1000)
+        }
+    }
 
     SideEffect {
         holder.onFullscreen = onFullscreenChange
@@ -191,7 +200,11 @@ fun StreamWebView(
                     ): WebResourceResponse? {
                         if (request.isForMainFrame) return null
                         val host = request.url.host ?: return null
-                        if (!policy.isAllowed(host) && adBlocker.shouldBlock(host)) {
+                        val thirdParty = Hosts.root(host) != policy.siteRoot
+                        val block = !policy.isAllowed(host) &&
+                            adBlocker.shouldBlockRequest(request.url.toString(), host, thirdParty)
+                        if (thirdParty) adBlocker.record(host, block)
+                        if (block) {
                             return WebResourceResponse(
                                 "text/plain",
                                 "utf-8",
@@ -319,9 +332,9 @@ fun StreamWebView(
         }
 
         Text(
-            text = "$loaded\nblocked: $blocked\nhttp: $httpError",
+            text = "$loaded\nblocked: $blocked\nhttp: $httpError\nseen (X = blocked):\n$seen",
             color = Color.Yellow,
-            fontSize = 10.sp,
+            fontSize = 9.sp,
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .background(Color(0xAA000000))
