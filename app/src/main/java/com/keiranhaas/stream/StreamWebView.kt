@@ -95,16 +95,6 @@ fun StreamWebView(
     val policy = remember(startUrl) { SitePolicy(startUrl) }
     val holder = remember { WebHolder() }
     var progress by remember { mutableIntStateOf(0) }
-    var loaded by remember { mutableStateOf("") }
-    var blocked by remember { mutableStateOf("") }
-    var httpError by remember { mutableStateOf("") }
-    var seen by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) {
-        while (true) {
-            seen = adBlocker.recentSummary()
-            delay(1000)
-        }
-    }
 
     SideEffect {
         holder.onFullscreen = onFullscreenChange
@@ -188,10 +178,8 @@ fun StreamWebView(
                         if (!request.isForMainFrame) return false
                         val uri = request.url
                         val host = uri.host
-                        val block = uri.scheme?.lowercase() != "https" ||
-                            host == null || !policy.isAllowed(host)
-                        if (block) blocked = uri.toString()
-                        return block
+                        return uri.scheme?.lowercase() != "https" ||
+                                host == null || !policy.isAllowed(host)
                     }
 
                     override fun shouldInterceptRequest(
@@ -203,7 +191,6 @@ fun StreamWebView(
                         val thirdParty = Hosts.root(host) != policy.siteRoot
                         val block = !policy.isAllowed(host) &&
                             adBlocker.shouldBlockRequest(request.url.toString(), host, thirdParty)
-                        if (thirdParty) adBlocker.record(host, block)
                         if (block) {
                             return WebResourceResponse(
                                 "text/plain",
@@ -215,24 +202,12 @@ fun StreamWebView(
                     }
 
                     override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
-                        loaded = "started $url"
                         view.evaluateJavascript(AdScripts.GUARD, null)
                     }
 
                     override fun onPageFinished(view: WebView, url: String?) {
-                        loaded = "finished $url"
                         swipe.isRefreshing = false
                         view.evaluateJavascript(AdScripts.GUARD, null)
-                    }
-
-                    override fun onReceivedHttpError(
-                        view: WebView,
-                        request: WebResourceRequest,
-                        errorResponse: WebResourceResponse
-                    ) {
-                        if (request.isForMainFrame) {
-                            httpError = "${errorResponse.statusCode} ${request.url.host}"
-                        }
                     }
 
                     override fun onReceivedError(
@@ -330,14 +305,5 @@ fun StreamWebView(
                     .align(Alignment.TopCenter)
             )
         }
-
-        Text(
-            text = "$loaded\nblocked: $blocked\nhttp: $httpError\nseen (X = blocked):\n$seen",
-            color = Color.Yellow,
-            fontSize = 9.sp,
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .background(Color(0xAA000000))
-        )
     }
 }
