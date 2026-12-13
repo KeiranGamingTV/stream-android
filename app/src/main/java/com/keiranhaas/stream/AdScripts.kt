@@ -29,13 +29,54 @@ var adult=/(porn|xxx|nsfw|hookup|escort|camgirl|livejasmin|chaturbate|stripchat|
 function bad(u,h,t){return kw.test(t)||adult.test(u);}
 function report(h){try{if(window.StreamBridge)window.StreamBridge.report(h);}catch(e){}}
 
-try{Object.defineProperty(window,'open',{value:function(){return null;},writable:false,configurable:false});}
-catch(e){try{window.open=function(){return null;};}catch(e2){}}
+var last=null,replay=false;
+document.addEventListener('click',function(e){
+  if(e.isTrusted&&!replay)last={x:e.clientX,y:e.clientY,t:e.target,time:Date.now(),href:location.href,done:false,prevented:undefined};
+},true);
+window.addEventListener('click',function(e){
+  if(last&&e.isTrusted)last.prevented=e.defaultPrevented;
+},false);
+
+function isFloater(el){
+  var s=getComputedStyle(el);
+  return (s.position==='fixed'||s.position==='absolute')&&(parseInt(s.zIndex,10)||0)>=100&&(el.innerText||'').trim()==='';
+}
+
+function retry(){
+  var l=last;
+  if(!l||l.done||replay||Date.now()-l.time>1500)return;
+  l.done=true;
+  setTimeout(function(){
+    if(l.prevented===false||location.href!==l.href)return;
+    var els=document.elementsFromPoint?document.elementsFromPoint(l.x,l.y):[l.t];
+    for(var i=0;i<els.length;i++){
+      var an=els[i].closest?els[i].closest('a[href]'):null;
+      if(an&&!/^javascript:/i.test(an.getAttribute('href')||'')){
+        var h=host(an.href);
+        if(h&&trusted(h)){location.href=an.href;return;}
+      }
+    }
+    for(var j=0;j<els.length;j++){
+      var el=els[j];
+      if(el===document.documentElement||el===document.body)continue;
+      if(isFloater(el)){el.remove();continue;}
+      replay=true;
+      try{el.click();}catch(e){}
+      replay=false;
+      return;
+    }
+  },80);
+}
+window.__streamRetry=retry;
+
+var fakeOpen=function(){retry();return null;};
+try{Object.defineProperty(window,'open',{value:fakeOpen,writable:false,configurable:false});}
+catch(e){try{window.open=fakeOpen;}catch(e2){}}
 
 var oc=HTMLAnchorElement.prototype.click;
 HTMLAnchorElement.prototype.click=function(){
   var h=host(this.href);
-  if(this.target==='_blank'||(h&&!trusted(h)))return;
+  if(this.target==='_blank'||(h&&!trusted(h))){retry();return;}
   return oc.apply(this,arguments);
 };
 
@@ -43,7 +84,7 @@ document.addEventListener('click',function(e){
   var a=e.target&&e.target.closest?e.target.closest('a'):null;
   if(!a)return;
   var h=host(a.href);
-  if(h&&!trusted(h)){e.preventDefault();e.stopPropagation();}
+  if(h&&!trusted(h)){e.preventDefault();e.stopPropagation();retry();}
   else if(a.target==='_blank'){a.removeAttribute('target');}
 },true);
 

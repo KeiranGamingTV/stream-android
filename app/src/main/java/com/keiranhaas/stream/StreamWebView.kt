@@ -178,8 +178,14 @@ fun StreamWebView(
                         if (!request.isForMainFrame) return false
                         val uri = request.url
                         val host = uri.host
-                        return uri.scheme?.lowercase() != "https" ||
+                        val block = uri.scheme?.lowercase() != "https" ||
                                 host == null || !policy.isAllowed(host)
+                        if (block) {
+                            view.post {
+                                view.evaluateJavascript("window.__streamRetry&&window.__streamRetry()", null)
+                            }
+                        }
+                        return block
                     }
 
                     override fun shouldInterceptRequest(
