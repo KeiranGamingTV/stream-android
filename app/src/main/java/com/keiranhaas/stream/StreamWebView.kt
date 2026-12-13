@@ -42,6 +42,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
+import android.os.SystemClock
+import android.view.MotionEvent
 
 private class WebHolder {
     var webView: WebView? = null
@@ -50,6 +52,23 @@ private class WebHolder {
     var callback: WebChromeClient.CustomViewCallback? = null
     var onFullscreen: (Boolean) -> Unit = {}
     var onError: () -> Unit = {}
+
+    var touchX = 0f
+    var touchY = 0f
+    var touchTime = 0L
+    var handledTouch = 0L
+
+    fun replay() {
+        val web = webView ?: return
+        val t = touchTime
+        if (t == 0L || t == handledTouch || SystemClock.uptimeMillis() - t > 1500) return
+        handledTouch = t
+        val x = touchX
+        val y = touchY
+        web.postDelayed({
+            web.evaluateJavascript("window.__streamReplay&&window.__streamReplay($x,$y)", null)
+        }, 120)
+    }
 
     fun enter(view: View, cb: WebChromeClient.CustomViewCallback) {
         if (customView != null) {
@@ -152,6 +171,14 @@ fun StreamWebView(
                 holder.container = full
 
                 web.setBackgroundColor(android.graphics.Color.BLACK)
+                web.setOnTouchListener { _, event ->
+                    if (event.actionMasked == MotionEvent.ACTION_UP) {
+                        holder.touchX = event.x
+                        holder.touchY = event.y
+                        holder.touchTime = SystemClock.uptimeMillis()
+                    }
+                    false
+                }
                 web.settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true
@@ -165,7 +192,10 @@ fun StreamWebView(
                 }
                 CookieManager.getInstance().setAcceptCookie(true)
 
-                web.addJavascriptInterface(AdBridge(adBlocker, policy), "StreamBridge")
+                web.addJavascriptInterface(
+                    AdBridge(adBlocker, policy) { web.post { holder.replay() } },
+                    "StreamBridge"
+                )
                 if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                     WebViewCompat.addDocumentStartJavaScript(web, AdScripts.GUARD, setOf("*"))
                 }
@@ -180,11 +210,7 @@ fun StreamWebView(
                         val host = uri.host
                         val block = uri.scheme?.lowercase() != "https" ||
                                 host == null || !policy.isAllowed(host)
-                        if (block) {
-                            view.post {
-                                view.evaluateJavascript("window.__streamRetry&&window.__streamRetry()", null)
-                            }
-                        }
+                        if (block) view.post { holder.replay() }
                         return block
                     }
 
@@ -242,7 +268,10 @@ fun StreamWebView(
                         isDialog: Boolean,
                         isUserGesture: Boolean,
                         resultMsg: android.os.Message
-                    ): Boolean = false
+                    ): Boolean {
+                        holder.replay()
+                        return false
+                    }
 
                     override fun onProgressChanged(view: WebView, newProgress: Int) {
                         progress = newProgress

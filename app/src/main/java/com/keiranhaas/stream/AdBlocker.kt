@@ -105,12 +105,21 @@ class AdBlocker(context: Context) {
     }
 }
 
-class AdBridge(private val blocker: AdBlocker, private val policy: SitePolicy) {
+class AdBridge(
+    private val blocker: AdBlocker,
+    private val policy: SitePolicy,
+    private val onBlocked: () -> Unit
+) {
     @android.webkit.JavascriptInterface
     fun report(host: String) {
         val h = host.lowercase()
         if (h.length > 100 || !h.contains('.')) return
         if (policy.isAllowed(h)) return
         blocker.learn(h)
+    }
+
+    @android.webkit.JavascriptInterface
+    fun blocked() {
+        onBlocked()
     }
 }
