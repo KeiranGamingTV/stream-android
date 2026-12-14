@@ -38,7 +38,10 @@ class AdBlocker(context: Context) {
     }
 
     fun shouldBlock(host: String): Boolean =
-        Hosts.matches(host, domains) || Hosts.matches(host, learned)
+        Hosts.matches(host, domains) ||
+                Hosts.matches(host, learned) ||
+                Hosts.matches(host, Config.EXTRA_BLOCKED) ||
+                host.contains("adexchange")
 
     fun learn(host: String) {
         learned.add(host.lowercase())

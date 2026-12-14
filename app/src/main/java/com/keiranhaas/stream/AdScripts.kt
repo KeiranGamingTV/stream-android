@@ -13,6 +13,11 @@ object AdScripts {
 (function(){
 if(window.__streamGuard)return;
 window.__streamGuard=true;
+try{
+  var noop=function(){};
+  var stub=new Proxy(function(){},{get:function(){return noop;},apply:function(){}});
+  Object.defineProperty(window,'aclib',{value:stub,writable:false,configurable:false});
+}catch(e){}
 var isTop=window===window.top;
 var ALLOWED=[__ALLOWED__];
 var SL={co:1,com:1,org:1,net:1,gov:1,edu:1,ac:1};

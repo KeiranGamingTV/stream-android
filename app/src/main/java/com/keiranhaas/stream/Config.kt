@@ -10,6 +10,15 @@ object Config {
 
     val ALLOWED_HOSTS = setOf("streamea.st")
 
+    val EXTRA_BLOCKED = setOf(
+        "daffytrainel.com",
+        "adexchangeclear.com",
+        "acscdn.com",
+        "yamaexchange.com",
+        "usrpubtrck.com",
+        "cloudflareinsights.com"
+    )
+
     const val CONNECT_TIMEOUT_MS = 6000
     const val READ_TIMEOUT_MS = 8000
     const val MAX_CANDIDATES = 12
