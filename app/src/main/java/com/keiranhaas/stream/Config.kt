@@ -19,6 +19,8 @@ object Config {
         "cloudflareinsights.com"
     )
 
+    val BLOCKED_PATHS = setOf("/config.js")
+
     const val CONNECT_TIMEOUT_MS = 6000
     const val READ_TIMEOUT_MS = 8000
     const val MAX_CANDIDATES = 12

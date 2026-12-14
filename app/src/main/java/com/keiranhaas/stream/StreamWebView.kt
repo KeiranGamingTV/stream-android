@@ -220,9 +220,15 @@ fun StreamWebView(
                     ): WebResourceResponse? {
                         if (request.isForMainFrame) return null
                         val host = request.url.host ?: return null
-                        val thirdParty = Hosts.root(host) != policy.siteRoot
-                        val block = !policy.isAllowed(host) &&
-                            adBlocker.shouldBlockRequest(request.url.toString(), host, thirdParty)
+                        val sameSite = Hosts.root(host) == policy.siteRoot
+                        val path = request.url.path.orEmpty().lowercase()
+                        val block = if (sameSite) {
+                            path in Config.BLOCKED_PATHS
+                        } else {
+                            !policy.isAllowed(host) &&
+                                    adBlocker.shouldBlockRequest(request.url.toString(), host, true)
+                        }
+                        if (!sameSite) adBlocker.record(host, block)
                         if (block) {
                             return WebResourceResponse(
                                 "text/plain",
