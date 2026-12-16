@@ -3,6 +3,7 @@ package com.keiranhaas.stream
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -29,7 +30,7 @@ class SiteResolver(context: Context) {
         if (CookieHandler.getDefault() == null) CookieHandler.setDefault(CookieManager())
     }
 
-    suspend fun resolve(onStatus: (String) -> Unit): String? = withContext(Dispatchers.IO) {
+    suspend fun resolveAll(onStatus: (String) -> Unit): List<String> = withContext(Dispatchers.IO) {
         report.clear()
         onStatus("Reading site lists…")
         val links = LinkedHashMap<String, String>()
@@ -46,35 +47,40 @@ class SiteResolver(context: Context) {
             }
         }
 
-        val candidates = links.values.take(Config.MAX_CANDIDATES)
-        if (candidates.isNotEmpty()) {
-            onStatus("Checking ${candidates.size} sites…")
-            val found = firstOperational(candidates)
-            if (found != null) {
-                prefs.edit().putString("last", found).apply()
-                return@withContext found
-            }
+        val cached = loadGoodSites()
+        for (link in cached) {
+            links.putIfAbsent(normalize(link), link)
         }
 
-        onStatus("Trying last working site…")
-        prefs.getString("last", null)?.let { check(it)?.finalUrl }
+        val candidates = links.values.take(Config.MAX_CANDIDATES)
+        if (candidates.isEmpty()) {
+            onStatus("Trying cached sites…")
+            val checked = cached.mapNotNull { check(it) }
+            return@withContext (checked.filter { it.verified } + checked.filterNot { it.verified })
+                .map { it.finalUrl }
+        }
+
+        onStatus("Checking ${candidates.size} sites…")
+        val ordered = checkAll(candidates)
+        if (ordered.isNotEmpty()) saveGoodSites(ordered)
+        ordered
     }
 
-    private suspend fun firstOperational(candidates: List<String>): String? = coroutineScope {
-        val gate = Semaphore(3)
-        val jobs = candidates.map { url ->
-            async(Dispatchers.IO) { gate.withPermit { check(url) } }
+    private suspend fun checkAll(candidates: List<String>): List<String> = coroutineScope {
+        val gate = Semaphore(4)
+        val jobs = candidates.mapIndexed { index, url ->
+            async(Dispatchers.IO) { index to gate.withPermit { check(url) } }
         }
-        var guarded: String? = null
-        for (job in jobs) {
-            val result = job.await() ?: continue
-            if (result.verified) {
-                jobs.forEach { it.cancel() }
-                return@coroutineScope result.finalUrl
-            }
-            if (guarded == null) guarded = result.finalUrl
-        }
-        guarded
+        val results = jobs.awaitAll().sortedBy { it.first }.mapNotNull { it.second }
+        results.filter { it.verified }.map { it.finalUrl } +
+                results.filterNot { it.verified }.map { it.finalUrl }
+    }
+
+    private fun loadGoodSites(): List<String> =
+        prefs.getString("goodSites", null)?.split("\n")?.filter { it.isNotBlank() } ?: emptyList()
+
+    private fun saveGoodSites(sites: List<String>) {
+        prefs.edit().putString("goodSites", sites.take(5).joinToString("\n")).apply()
     }
 
     private fun short(url: String): String =
@@ -179,8 +185,8 @@ class SiteResolver(context: Context) {
             absolute?.takeIf {
                 val root = hostRoot(it)
                 it.startsWith("https://", ignoreCase = true) &&
-                    it.lowercase().contains(keyword) &&
-                    root != null && root !in sourceRoots
+                        it.lowercase().contains(keyword) &&
+                        root != null && root !in sourceRoots
             }
         }.toList()
     }

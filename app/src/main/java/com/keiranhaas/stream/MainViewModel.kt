@@ -23,6 +23,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow<UiState>(UiState.Loading("Finding a working site…"))
     val state: StateFlow<UiState> = _state.asStateFlow()
 
+    private var siteList: List<String> = emptyList()
+    private var siteIndex = 0
     private var job: Job? = null
 
     init {
@@ -34,20 +36,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         job = viewModelScope.launch {
             _state.value = UiState.Loading("Finding a working site…")
             adBlocker.load()
-            val url = resolver.resolve { _state.value = UiState.Loading(it) }
-            _state.value = if (url != null) {
-                UiState.Ready(url)
+            val list = resolver.resolveAll { _state.value = UiState.Loading(it) }
+            siteList = list
+            siteIndex = 0
+            _state.value = if (list.isNotEmpty()) {
+                UiState.Ready(list[0])
             } else {
-                UiState.Failed(
-                    "No working site was found.\n" +
-                        resolver.report.toList().takeLast(14).joinToString("\n")
-                )
+                UiState.Failed("No working site was found. Check your connection and try again.")
             }
             adBlocker.refreshIfStale()
         }
     }
 
     fun onSiteError() {
-        _state.value = UiState.Failed("The site failed to load.")
+        siteIndex++
+        _state.value = if (siteIndex < siteList.size) {
+            UiState.Ready(siteList[siteIndex])
+        } else {
+            UiState.Failed("No working site was found. Check your connection and try again.")
+        }
     }
 }
