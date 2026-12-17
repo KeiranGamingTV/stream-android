@@ -44,6 +44,18 @@ import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
 import android.os.SystemClock
 import android.view.MotionEvent
+import android.os.Handler
+import android.os.Looper
+
+private class VideoBridge(private val onFound: (String?) -> Unit) {
+    private val handler = Handler(Looper.getMainLooper())
+
+    @android.webkit.JavascriptInterface
+    fun videoFound(url: String) {
+        val u = url.ifBlank { null }
+        handler.post { onFound(u) }
+    }
+}
 
 private class WebHolder {
     var webView: WebView? = null
@@ -108,7 +120,9 @@ fun StreamWebView(
     startUrl: String,
     adBlocker: AdBlocker,
     onFullscreenChange: (Boolean) -> Unit,
-    onMainFrameError: () -> Unit
+    onMainFrameError: () -> Unit,
+    onVideoSrc: (String?) -> Unit,
+    onCastControlReady: ((Boolean) -> Unit) -> Unit
 ) {
     val context = LocalContext.current
     val policy = remember(startUrl) { SitePolicy(startUrl) }
@@ -118,6 +132,17 @@ fun StreamWebView(
     SideEffect {
         holder.onFullscreen = onFullscreenChange
         holder.onError = onMainFrameError
+    }
+
+    LaunchedEffect(Unit) {
+        onCastControlReady { active ->
+            holder.webView?.post {
+                holder.webView?.evaluateJavascript(
+                    "window.__streamSetCasting&&window.__streamSetCasting(${if (active) "true" else "false"})",
+                    null
+                )
+            }
+        }
     }
 
     BackHandler {
@@ -196,6 +221,8 @@ fun StreamWebView(
                     AdBridge(adBlocker, policy) { web.post { holder.replay() } },
                     "StreamBridge"
                 )
+                web.addJavascriptInterface(VideoBridge(onVideoSrc), "CastBridge")
+
                 if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                     WebViewCompat.addDocumentStartJavaScript(web, AdScripts.GUARD, setOf("*"))
                 }

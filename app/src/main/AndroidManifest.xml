@@ -12,6 +12,10 @@
         android:theme="@style/Theme.Stream"
         android:usesCleartextTraffic="false">
 
+        <meta-data
+            android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
+            android:value="com.keiranhaas.stream.CastOptionsProvider" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

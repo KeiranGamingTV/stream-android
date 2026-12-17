@@ -185,6 +185,32 @@ st.textContent=css;
 new MutationObserver(sched).observe(document.documentElement,{childList:true,subtree:true});
 setInterval(sched,1500);
 sched();
+
+var lastVideoSrc=null,videoPauseState=false;
+function findVideo(){
+  var v=document.querySelector('video');
+  if(v)return v;
+  var ifr=document.querySelectorAll('iframe');
+  for(var i=0;i<ifr.length;i++){
+    try{var iv=ifr[i].contentDocument&&ifr[i].contentDocument.querySelector('video');if(iv)return iv;}catch(e){}
+  }
+  return null;
+}
+function checkVideo(){
+  var v=findVideo();
+  var src=v&&(v.currentSrc||v.src)||null;
+  if(src!==lastVideoSrc){
+    lastVideoSrc=src;
+    try{if(window.CastBridge)window.CastBridge.videoFound(src||'');}catch(e){}
+  }
+}
+window.__streamSetCasting=function(active){
+  var v=findVideo();
+  if(!v)return;
+  if(active){videoPauseState=!v.paused;try{v.pause();}catch(e){}}
+  else if(videoPauseState){try{v.play();}catch(e){}}
+};
+if(isTop)setInterval(checkVideo,1500);
 })();
 """.trimIndent()
 }
