@@ -57,6 +57,8 @@ private class VideoBridge(private val onFound: (String?) -> Unit) {
     }
 }
 
+private fun isManifestPath(path: String): Boolean = path.endsWith(".m3u8") || path.endsWith(".mpd")
+
 private class WebHolder {
     var webView: WebView? = null
     var container: FrameLayout? = null
@@ -64,6 +66,7 @@ private class WebHolder {
     var callback: WebChromeClient.CustomViewCallback? = null
     var onFullscreen: (Boolean) -> Unit = {}
     var onError: () -> Unit = {}
+    var lastManifest: String? = null
 
     var touchX = 0f
     var touchY = 0f
@@ -256,6 +259,13 @@ fun StreamWebView(
                                     adBlocker.shouldBlockRequest(request.url.toString(), host, true)
                         }
                         if (!sameSite) adBlocker.record(host, block)
+                        if (!block && isManifestPath(path)) {
+                            val full = request.url.toString()
+                            if (full != holder.lastManifest) {
+                                holder.lastManifest = full
+                                view.post { onVideoSrc(full) }
+                            }
+                        }
                         if (block) {
                             return WebResourceResponse(
                                 "text/plain",

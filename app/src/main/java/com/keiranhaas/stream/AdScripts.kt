@@ -199,6 +199,7 @@ function findVideo(){
 function checkVideo(){
   var v=findVideo();
   var src=v&&(v.currentSrc||v.src)||null;
+  if(src&&/^(blob:|data:)/i.test(src))src=null;
   if(src!==lastVideoSrc){
     lastVideoSrc=src;
     try{if(window.CastBridge)window.CastBridge.videoFound(src||'');}catch(e){}
